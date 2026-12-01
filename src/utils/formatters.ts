@@ -1,0 +1,181 @@
+import { BillingLineItem, CustomerInfo } from '../types';
+
+export function formatDatePt(isoDate?: string): string {
+  if (!isoDate) return '—';
+  const parts = isoDate.split('T')[0].split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+export function getCurrentTimeHHMM(): string {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function calculateDurationHHMM(arrival?: string, departure?: string): string {
+  if (!arrival || !departure) return '';
+  const [ah, am] = arrival.split(':').map(Number);
+  const [dh, dm] = departure.split(':').map(Number);
+  if ([ah, am, dh, dm].some((n) => Number.isNaN(n))) return '';
+  const diff = dh * 60 + dm - (ah * 60 + am);
+  if (diff < 0) return '';
+  const hours = Math.floor(diff / 60);
+  const mins = diff % 60;
+  return `${hours}.${String(mins).padStart(2, '0')}`;
+}
+
+export function formatDurationLabel(arrival?: string, departure?: string): string {
+  if (!arrival || !departure) return 'Calculado após hora de saída';
+  const [ah, am] = arrival.split(':').map(Number);
+  const [dh, dm] = departure.split(':').map(Number);
+  if ([ah, am, dh, dm].some((n) => Number.isNaN(n))) return '';
+  const diff = dh * 60 + dm - (ah * 60 + am);
+  if (diff < 0) return 'Hora de saída anterior à chegada';
+  const hours = Math.floor(diff / 60);
+  const mins = diff % 60;
+  return `${hours}h ${String(mins).padStart(2, '0')}min`;
+}
+
+export function buildGoogleMapsUrl(customer: CustomerInfo): string {
+  const query = [customer.address, customer.postalCode, customer.city, 'Portugal']
+    .filter(Boolean)
+    .join(', ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+export function cleanTelHref(phone: string): string {
+  return `tel:${phone.replace(/\s+/g, '')}`;
+}
+
+/**
+ * Comprime imagem capturada no telemóvel para Data URL leve (máx 960px, JPEG 0.72)
+ * evitando exceder a quota do localStorage.
+ */
+export async function compressImageFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Falha ao ler ficheiro de imagem.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Formato de imagem inválido.'));
+      img.onload = () => {
+        const maxDim = 960;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(reader.result as string);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+const eurFormatter = new Intl.NumberFormat('pt-PT', {
+  style: 'currency',
+  currency: 'EUR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatCurrencyEur(value: number): string {
+  return eurFormatter.format(Number.isFinite(value) ? value : 0);
+}
+
+export function parseDurationToDecimalHours(
+  durationStr?: string,
+  arrival?: string,
+  departure?: string
+): number {
+  const auto = calculateDurationHHMM(arrival, departure) || durationStr || '';
+  if (!auto) return 1;
+  const cleaned = auto.replace(':', '.').replace(',', '.').trim();
+  const [hStr, mStr] = cleaned.split('.');
+  const hours = parseInt(hStr, 10);
+  const mins = mStr ? parseInt(mStr.padEnd(2, '0').slice(0, 2), 10) : 0;
+  if (Number.isNaN(hours)) return 1;
+  const total = hours + (Number.isNaN(mins) ? 0 : mins) / 60;
+  return Math.max(0.25, Math.round(total * 100) / 100);
+}
+
+export interface VatBreakdownRow {
+  rate: number;
+  base: number;
+  vat: number;
+}
+
+export interface BillingTotals {
+  grossSubtotal: number;
+  totalDiscount: number;
+  netSubtotal: number;
+  totalVat: number;
+  grandTotal: number;
+  vatBreakdown: VatBreakdownRow[];
+}
+
+export function computeBillingTotals(lines: BillingLineItem[]): BillingTotals {
+  let grossSubtotal = 0;
+  let totalDiscount = 0;
+  let netSubtotal = 0;
+  let totalVat = 0;
+  const vatMap = new Map<number, { base: number; vat: number }>();
+
+  for (const line of lines) {
+    const qty = Number.isFinite(line.quantity) ? Math.max(0, line.quantity) : 0;
+    const price = Number.isFinite(line.unitPrice) ? Math.max(0, line.unitPrice) : 0;
+    const discPct = Number.isFinite(line.discountPct)
+      ? Math.min(100, Math.max(0, line.discountPct))
+      : 0;
+    const vatRate = Number.isFinite(line.vatRate) ? Math.max(0, line.vatRate) : 0;
+
+    const lineGross = qty * price;
+    const lineDisc = lineGross * (discPct / 100);
+    const lineNet = lineGross - lineDisc;
+    const lineVat = lineNet * (vatRate / 100);
+
+    grossSubtotal += lineGross;
+    totalDiscount += lineDisc;
+    netSubtotal += lineNet;
+    totalVat += lineVat;
+
+    const current = vatMap.get(vatRate) ?? { base: 0, vat: 0 };
+    vatMap.set(vatRate, {
+      base: current.base + lineNet,
+      vat: current.vat + lineVat,
+    });
+  }
+
+  const vatBreakdown: VatBreakdownRow[] = Array.from(vatMap.entries())
+    .sort((a, b) => b[0] - a[0])
+    .map(([rate, vals]) => ({
+      rate,
+      base: vals.base,
+      vat: vals.vat,
+    }));
+
+  return {
+    grossSubtotal,
+    totalDiscount,
+    netSubtotal,
+    totalVat,
+    grandTotal: netSubtotal + totalVat,
+    vatBreakdown,
+  };
+}
+

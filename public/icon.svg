@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0B1F3A"/>
+  <rect x="28" y="28" width="456" height="456" rx="76" fill="none" stroke="#1E3A68" stroke-width="4"/>
+  <path d="M128 190 C128 142, 168 112, 226 112 L292 112 C340 112, 376 140, 376 184 C376 226, 342 250, 286 256 L220 264 C188 268, 174 282, 174 302 C174 324, 194 338, 228 338 L352 338" fill="none" stroke="#FFFFFF" stroke-width="34" stroke-linecap="round"/>
+  <circle cx="354" cy="338" r="24" fill="#38BDF8"/>
+  <text x="256" y="428" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="62" letter-spacing="4" fill="#93C5FD">SAVE21</text>
+</svg>
