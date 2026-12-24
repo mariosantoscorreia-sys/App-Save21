@@ -581,11 +581,12 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                 return (
                   <div
                     key={line.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3"
                   >
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-end">
-                      <div className="lg:col-span-3">
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    {/* Linha 1: Categoria, Descrição e Referência */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap">
                           Secção / Categoria
                         </label>
                         <select
@@ -607,8 +608,8 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                         </select>
                       </div>
 
-                      <div className="lg:col-span-4">
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <div className="sm:col-span-6">
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap">
                           #{idx + 1} Descrição do Serviço / Material
                         </label>
                         <input
@@ -622,8 +623,8 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                         />
                       </div>
 
-                      <div className="lg:col-span-1">
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap">
                           Ref.
                         </label>
                         <input
@@ -633,13 +634,16 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                             handleUpdateLine(line.id, 'reference', e.target.value)
                           }
                           placeholder="Cód."
-                          className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-mono"
+                          className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
                         />
                       </div>
+                    </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:col-span-3 gap-2">
+                    {/* Linha 2: Valores numéricos com largura folgada + Total e Remover */}
+                    <div className="pt-2.5 border-t border-slate-200/80 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 flex-1">
                         <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap">
                             Unid.
                           </label>
                           <select
@@ -647,7 +651,7 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                             onChange={(e) =>
                               handleUpdateLine(line.id, 'unit', e.target.value as BillingUnit)
                             }
-                            className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium"
+                            className="w-full min-w-[84px] min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium"
                           >
                             {BILLING_UNITS.map((u) => (
                               <option key={u.value} value={u.value}>
@@ -658,7 +662,7 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap">
                             Qtd.
                           </label>
                           <input
@@ -673,12 +677,12 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                                 Math.max(0, parseFloat(e.target.value) || 0)
                               )
                             }
-                            className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm font-mono tabular-nums"
+                            className="w-full min-w-[92px] min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap">
                             Preço (€)
                           </label>
                           <input
@@ -693,12 +697,37 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                                 Math.max(0, parseFloat(e.target.value) || 0)
                               )
                             }
-                            className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm font-mono tabular-nums"
+                            className="w-full min-w-[108px] min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                          <label
+                            htmlFor={`disc-${line.id}`}
+                            className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap"
+                          >
+                            Desconto (%)
+                          </label>
+                          <input
+                            id={`disc-${line.id}`}
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.5"
+                            value={line.discountPct}
+                            onChange={(e) =>
+                              handleUpdateLine(
+                                line.id,
+                                'discountPct',
+                                Math.min(100, Math.max(0, parseFloat(e.target.value) || 0))
+                              )
+                            }
+                            className="w-full min-w-[88px] min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
+                          />
+                        </div>
+
+                        <div className="col-span-2 sm:col-span-1">
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap">
                             IVA %
                           </label>
                           <select
@@ -706,7 +735,7 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                             onChange={(e) =>
                               handleUpdateLine(line.id, 'vatRate', Number(e.target.value))
                             }
-                            className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-1.5 py-1.5 text-xs font-mono"
+                            className="w-full min-w-[88px] min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
                           >
                             {VAT_RATES.map((rate) => (
                               <option key={rate} value={rate}>
@@ -717,48 +746,24 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                         </div>
                       </div>
 
-                      <div className="lg:col-span-1 flex items-center justify-between lg:justify-end gap-2">
-                        <span className="lg:hidden text-xs font-semibold text-slate-700 tabular-nums">
-                          Líquido: {formatCurrencyEur(lineNet)}
-                        </span>
+                      <div className="flex items-center justify-between lg:justify-end gap-3 shrink-0 pt-1 lg:pt-0">
+                        <div className="text-left lg:text-right">
+                          <p className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                            Total Linha (s/ IVA)
+                          </p>
+                          <p className="font-mono text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                            {formatCurrencyEur(lineNet)}
+                          </p>
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleRemoveLine(line.id)}
                           aria-label="Remover linha"
-                          className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                          title="Remover linha"
+                          className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-200/80 text-xs">
-                      <div className="flex items-center gap-2">
-                        <label
-                          htmlFor={`disc-${line.id}`}
-                          className="text-slate-500 font-medium"
-                        >
-                          Desconto (%):
-                        </label>
-                        <input
-                          id={`disc-${line.id}`}
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.5"
-                          value={line.discountPct}
-                          onChange={(e) =>
-                            handleUpdateLine(
-                              line.id,
-                              'discountPct',
-                              Math.min(100, Math.max(0, parseFloat(e.target.value) || 0))
-                            )
-                          }
-                          className="w-20 min-h-[32px] rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-mono tabular-nums"
-                        />
-                      </div>
-                      <div className="font-mono font-semibold text-slate-900 tabular-nums">
-                        Total Linha (s/ IVA): {formatCurrencyEur(lineNet)}
                       </div>
                     </div>
                   </div>
