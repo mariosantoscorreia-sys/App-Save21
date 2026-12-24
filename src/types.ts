@@ -95,6 +95,7 @@ export interface CustomerInfo {
   name: string;
   address: string;
   postalCode: string;
+  district?: string;
   city: string;
   phone: string;
   email: string;

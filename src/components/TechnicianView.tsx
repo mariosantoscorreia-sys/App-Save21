@@ -9,6 +9,9 @@ import {
   ClipboardList,
   FileText,
   MapPin,
+  MessageCircle,
+  MessageSquare,
+  Navigation,
   Package,
   PenTool,
   Phone,
@@ -29,7 +32,11 @@ import {
   WorkOrder,
 } from '../types';
 import {
+  buildCustomerOnWayMessage,
+  buildCustomerSmsUrl,
+  buildCustomerWhatsAppUrl,
   buildGoogleMapsUrl,
+  buildWazeUrl,
   cleanTelHref,
   formatDatePt,
   getCurrentTimeHHMM,
@@ -831,25 +838,63 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
 
                 {/* Ações Rápidas de Terreno (Touch >= 44px) */}
                 <div className="pt-3 border-t border-slate-100 space-y-2.5">
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-3 gap-2">
                     <a
                       href={cleanTelHref(order.customer.phone)}
-                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                     >
                       <Phone className="h-4 w-4 text-[#164E87] shrink-0" />
-                      Ligar Cliente
+                      Ligar
                     </a>
 
                     <a
                       href={buildGoogleMapsUrl(order.customer)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                     >
                       <MapPin className="h-4 w-4 text-[#164E87] shrink-0" />
-                      Google Maps
+                      Maps
+                    </a>
+
+                    <a
+                      href={buildWazeUrl(order.customer)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                    >
+                      <Navigation className="h-4 w-4 text-[#164E87] shrink-0" />
+                      Waze
                     </a>
                   </div>
+
+                  {order.status !== 'Concluído' && (() => {
+                    const onWayMsg = buildCustomerOnWayMessage(
+                      order.orderNumber,
+                      order.customer.siteContact || order.customer.name,
+                      activeTechnician.name
+                    );
+                    return (
+                      <div className="grid grid-cols-2 gap-2">
+                        <a
+                          href={buildCustomerWhatsAppUrl(order.customer.phone, onWayMsg)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                          A caminho (WhatsApp)
+                        </a>
+                        <a
+                          href={buildCustomerSmsUrl(order.customer.phone, onWayMsg)}
+                          className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#164E87] hover:bg-blue-100"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                          A caminho (SMS)
+                        </a>
+                      </div>
+                    );
+                  })()}
 
                   {order.status === 'Concluído' ? (
                     <div className="grid grid-cols-2 gap-2.5">

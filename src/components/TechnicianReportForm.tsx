@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Camera,
@@ -202,6 +202,91 @@ export const TechnicianReportForm: React.FC<TechnicianReportFormProps> = ({
   const [photoError, setPhotoError] = useState<string>('');
   const [validationError, setValidationError] = useState<string>('');
 
+  const draftStorageKey = `save21_report_draft_v1_${order.id}`;
+  const isFirstRenderRef = useRef(true);
+  const [autoDraftSavedAt, setAutoDraftSavedAt] = useState<string>('');
+  const [recoverableDraft, setRecoverableDraft] = useState<{
+    savedAt: string;
+    report: ServiceReport;
+    requestedParts?: WorkOrderRequestedPart[];
+  } | null>(() => {
+    try {
+      const raw = localStorage.getItem(`save21_report_draft_v1_${order.id}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        savedAt?: string;
+        report?: ServiceReport;
+        requestedParts?: WorkOrderRequestedPart[];
+      };
+      if (!parsed?.savedAt || !parsed?.report) return null;
+      return {
+        savedAt: parsed.savedAt,
+        report: parsed.report,
+        requestedParts: parsed.requestedParts,
+      };
+    } catch {
+      return null;
+    }
+  });
+
+  const clearLocalDraft = () => {
+    try {
+      localStorage.removeItem(draftStorageKey);
+    } catch {
+      // ignore storage errors
+    }
+    setRecoverableDraft(null);
+  };
+
+  const applyRecoverableDraft = () => {
+    if (!recoverableDraft) return;
+    const r = recoverableDraft.report;
+    setActionDate(r.actionDate || actionDate);
+    setSiteName(r.siteName ?? siteName);
+    setClientPresentAtSite(r.clientPresentAtSite ?? 'Sim');
+    setWorkCategory(r.workCategory ?? 'Reparação em Garantia');
+    setArrivalTime(r.arrivalTime || arrivalTime);
+    setDepartureTime(r.departureTime || '');
+    setActionDurationHours(r.actionDurationHours || '');
+    setDistanceKm(r.distanceKm ?? 0);
+    setWarrantyValidation(r.warrantyValidation ?? 'Elegível');
+    setWarrantyJustification(r.warrantyJustification ?? '');
+    setConfirmedSerialNumber(r.confirmedSerialNumber ?? '');
+    setConfirmedErrorCode(r.confirmedErrorCode ?? '');
+    if (r.reportedEquipments?.length) setReportedEquipments(r.reportedEquipments);
+    const nextIn = r.sparesIndoor ?? [];
+    setSparesIndoor(nextIn.filter((s) => (INDOOR_SPARES_OPTIONS as readonly string[]).includes(s)));
+    const customIn = nextIn.filter((s) => !(INDOOR_SPARES_OPTIONS as readonly string[]).includes(s));
+    setCustomIndoorSpare(customIn.join(', '));
+    setOtherIndoorOpen(customIn.length > 0);
+    const nextOut = r.sparesOutdoor ?? [];
+    setSparesOutdoor(
+      nextOut.filter((s) => (OUTDOOR_SPARES_OPTIONS as readonly string[]).includes(s))
+    );
+    const customOut = nextOut.filter(
+      (s) => !(OUTDOOR_SPARES_OPTIONS as readonly string[]).includes(s)
+    );
+    setCustomOutdoorSpare(customOut.join(', '));
+    setOtherOutdoorOpen(customOut.length > 0);
+    if (r.fluorinatedGas) setFluorinatedGas(r.fluorinatedGas);
+    if (r.photos) setPhotos(r.photos);
+    if (r.parts) setParts(r.parts);
+    if (recoverableDraft.requestedParts) setRequestedParts(recoverableDraft.requestedParts);
+    if (r.outcome) setOutcome(r.outcome);
+    setObservations(r.observations ?? '');
+    setTechnicalNotes(r.technicalNotes ?? '');
+    setClientSignatureDataUrl(r.clientSignatureDataUrl);
+    setClientSignerName(r.clientSignerName ?? '');
+    if (r.technicianSignatureDataUrl) setTechnicianSignatureDataUrl(r.technicianSignatureDataUrl);
+    setAutoDraftSavedAt(
+      new Date(recoverableDraft.savedAt).toLocaleTimeString('pt-PT', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    );
+    setRecoverableDraft(null);
+  };
+
   const handleToggleIndoorSpare = (spare: IndoorSpareType) => {
     setSparesIndoor((prev) =>
       prev.includes(spare) ? prev.filter((item) => item !== spare) : [...prev, spare]
@@ -366,8 +451,68 @@ export const TechnicianReportForm: React.FC<TechnicianReportFormProps> = ({
     };
   };
 
+  useEffect(() => {
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return;
+    }
+    if (recoverableDraft) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const snapshot = buildUpdatedOrder(false);
+        const savedAt = new Date().toISOString();
+        localStorage.setItem(
+          draftStorageKey,
+          JSON.stringify({
+            savedAt,
+            report: snapshot.report,
+            requestedParts: snapshot.requestedParts,
+          })
+        );
+        setAutoDraftSavedAt(
+          new Date(savedAt).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })
+        );
+      } catch {
+        // Ignorar limite de quota do browser (fotos grandes continuam em memória até guardar)
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    actionDate,
+    siteName,
+    clientPresentAtSite,
+    workCategory,
+    arrivalTime,
+    departureTime,
+    actionDurationHours,
+    distanceKm,
+    warrantyValidation,
+    warrantyJustification,
+    confirmedSerialNumber,
+    confirmedErrorCode,
+    reportedEquipments,
+    sparesIndoor,
+    customIndoorSpare,
+    otherIndoorOpen,
+    sparesOutdoor,
+    customOutdoorSpare,
+    otherOutdoorOpen,
+    fluorinatedGas,
+    photos,
+    parts,
+    requestedParts,
+    outcome,
+    observations,
+    technicalNotes,
+    clientSignatureDataUrl,
+    clientSignerName,
+    technicianSignatureDataUrl,
+  ]);
+
   const handleSaveDraftClick = () => {
     setValidationError('');
+    clearLocalDraft();
     onSaveDraft(buildUpdatedOrder(false));
   };
 
@@ -388,6 +533,7 @@ export const TechnicianReportForm: React.FC<TechnicianReportFormProps> = ({
       return;
     }
     setValidationError('');
+    clearLocalDraft();
     onFinalize(buildUpdatedOrder(true));
   };
 
@@ -427,8 +573,46 @@ export const TechnicianReportForm: React.FC<TechnicianReportFormProps> = ({
           <p className="text-sm font-bold font-mono text-slate-900 tabular-nums">
             {order.orderNumber}
           </p>
+          {autoDraftSavedAt && (
+            <p className="text-[11px] text-emerald-700 font-medium">
+              Rascunho local guardado às {autoDraftSavedAt}
+            </p>
+          )}
         </div>
       </div>
+
+      {/* Recuperação de rascunho automático */}
+      {recoverableDraft && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-amber-950">
+            <p className="font-bold">Rascunho não enviado encontrado neste dispositivo</p>
+            <p className="mt-0.5 text-amber-900">
+              Guardado automaticamente às{' '}
+              {new Date(recoverableDraft.savedAt).toLocaleTimeString('pt-PT', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}{' '}
+              ({formatDatePt(recoverableDraft.savedAt)}). Pretende recuperar os dados preenchidos?
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={clearLocalDraft}
+              className="min-h-[38px] rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+            >
+              Descartar
+            </button>
+            <button
+              type="button"
+              onClick={applyRecoverableDraft}
+              className="min-h-[38px] rounded-lg bg-[#164E87] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#123F6D] cursor-pointer"
+            >
+              Recuperar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Histórico Anterior do Equipamento / Cliente */}
       {equipmentHistory.length > 0 && (

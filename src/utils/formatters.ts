@@ -45,6 +45,43 @@ export function buildGoogleMapsUrl(customer: CustomerInfo): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
+export function buildWazeUrl(customer: CustomerInfo): string {
+  const query = [customer.address, customer.postalCode, customer.city, 'Portugal']
+    .filter(Boolean)
+    .join(', ');
+  return `https://waze.com/ul?q=${encodeURIComponent(query)}&navigate=yes`;
+}
+
+function normalizePtPhoneDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) return digits.slice(2);
+  if (digits.length === 9 && /^(9|2|3)/.test(digits)) return `351${digits}`;
+  return digits;
+}
+
+export function buildCustomerOnWayMessage(
+  orderNumber: string,
+  customerName: string,
+  technicianName?: string
+): string {
+  const techPart = technicianName ? `O técnico ${technicianName} da Save21` : 'A equipa técnica da Save21';
+  const contactGreeting = customerName ? `Olá ${customerName},` : 'Olá,';
+  return `${contactGreeting} ${techPart} está a caminho para a intervenção ${orderNumber}. Obrigado.`;
+}
+
+export function buildCustomerWhatsAppUrl(phone: string, message: string): string {
+  const digits = normalizePtPhoneDigits(phone);
+  return digits
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+export function buildCustomerSmsUrl(phone: string, message: string): string {
+  const cleaned = phone.replace(/\s+/g, '');
+  return `sms:${cleaned}?body=${encodeURIComponent(message)}`;
+}
+
 export function cleanTelHref(phone: string): string {
   return `tel:${phone.replace(/\s+/g, '')}`;
 }

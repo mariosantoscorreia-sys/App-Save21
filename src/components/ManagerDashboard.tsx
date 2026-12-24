@@ -46,6 +46,7 @@ import {
   PartsEmailPayload,
   buildCustomerScheduleEmailData,
   downloadBillingCsv,
+  downloadWorkOrdersCsv,
   triggerMailto,
 } from '../utils/exports';
 import {
@@ -59,8 +60,14 @@ import {
   buildWhatsAppTechUrl,
   formatRelativeTimePt,
 } from '../utils/notifications';
+import { PORTUGAL_DISTRICT_NAMES } from '../data/portugalLocations';
 import { getTechnicianScheduleConflicts } from '../utils/scheduleConflicts';
-import { getOrderLocationSortValue, isOrderUnscheduled } from '../utils/scheduling';
+import {
+  formatCustomerZoneAndCity,
+  getOrderDistrict,
+  getOrderLocationSortValue,
+  isOrderUnscheduled,
+} from '../utils/scheduling';
 import {
   formatOrderTechniciansLabel,
   getOrderTechnicianIds,
@@ -107,6 +114,7 @@ interface ManagerDashboardProps {
     scheduledPeriod: SchedulePeriod
   ) => void;
   onEditOrder: (order: WorkOrder) => void;
+  onDuplicateOrder?: (order: WorkOrder) => void;
   onQuickUpdateOrder?: (order: WorkOrder) => void;
   onBatchScheduleOrders?: (orders: WorkOrder[], zoneLabel?: string) => void;
   onViewPdf: (order: WorkOrder) => void;
@@ -168,6 +176,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
   onCreateNew,
   onCreateForSlot,
   onEditOrder,
+  onDuplicateOrder,
   onQuickUpdateOrder,
   onBatchScheduleOrders,
   onViewPdf,
@@ -195,7 +204,10 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
   const [statusFilter, setStatusFilter] = useState<OrderStatus | 'PorAgendar' | 'Todos'>('Todos');
   const [techFilter, setTechFilter] = useState<string>('Todos');
   const [brandFilter, setBrandFilter] = useState<Brand | 'Todas'>('Todas');
+  const [districtFilter, setDistrictFilter] = useState<string>('Todos');
   const [sortMode, setSortMode] = useState<'default' | 'location' | 'urgency'>('default');
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [currentPage, setCurrentPage] = useState<number>(1);
   const [activeTab, setActiveTab] = useState<
     'orders' | 'schedule' | 'parts' | 'billing' | 'reports' | 'team'
   >('orders');
@@ -275,6 +287,14 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
       } else if (brandFilter !== 'Todas' && order.equipment.brand !== brandFilter) {
         return false;
       }
+      if (districtFilter !== 'Todos') {
+        const orderDist = getOrderDistrict(order);
+        if (districtFilter === '__SEM_DISTRITO__') {
+          if (orderDist) return false;
+        } else if (orderDist !== districtFilter) {
+          return false;
+        }
+      }
       if (techFilter === 'SemTecnico' && getOrderTechnicianIds(order).length > 0) return false;
       if (
         techFilter !== 'Todos' &&
@@ -290,6 +310,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
         order.customer.name.toLowerCase().includes(q) ||
         order.customer.phone.toLowerCase().includes(q) ||
         order.customer.city.toLowerCase().includes(q) ||
+        (order.customer.district ?? '').toLowerCase().includes(q) ||
         order.customer.postalCode.toLowerCase().includes(q) ||
         order.equipment.brand.toLowerCase().includes(q) ||
         order.equipment.indoorModel.toLowerCase().includes(q) ||
@@ -326,7 +347,15 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
       });
     }
     return list;
-  }, [orders, searchQuery, statusFilter, brandFilter, techFilter, sortMode]);
+  }, [orders, searchQuery, statusFilter, brandFilter, districtFilter, techFilter, sortMode]);
+
+  const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(filteredOrders.length / pageSize)) : 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedOrders = useMemo(() => {
+    if (pageSize <= 0) return filteredOrders;
+    const start = (safeCurrentPage - 1) * pageSize;
+    return filteredOrders.slice(start, start + pageSize);
+  }, [filteredOrders, pageSize, safeCurrentPage]);
 
   const partsStats = useMemo(() => {
     let total = 0;
@@ -1012,75 +1041,144 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
       {activeTab === 'orders' ? (
         <div className="space-y-4">
           {/* Barra de Filtros Rápidos */}
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="relative">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Pesquisar OT, localidade, cliente..."
-                className="w-full min-h-[42px] rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
-              />
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+              <div className="relative">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="Pesquisar OT, localidade, cliente..."
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
+                />
+              </div>
+
+              <select
+                aria-label="Filtrar por estado"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as OrderStatus | 'PorAgendar' | 'Todos');
+                  setCurrentPage(1);
+                }}
+                className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
+              >
+                <option value="Todos">Todos os Estados</option>
+                <option value="PorAgendar">Por Agendar ({unscheduledCount})</option>
+                {ORDER_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrar por zona ou distrito"
+                value={districtFilter}
+                onChange={(e) => {
+                  setDistrictFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
+              >
+                <option value="Todos">Todos os Distritos</option>
+                {PORTUGAL_DISTRICT_NAMES.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+                <option value="__SEM_DISTRITO__">Sem Distrito</option>
+              </select>
+
+              <select
+                aria-label="Filtrar por técnico"
+                value={techFilter}
+                onChange={(e) => {
+                  setTechFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
+              >
+                <option value="Todos">Todos os Técnicos</option>
+                <option value="SemTecnico">Por atribuir</option>
+                {technicians.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filtrar por marca"
+                value={brandFilter}
+                onChange={(e) => {
+                  setBrandFilter(e.target.value as Brand | 'Todas');
+                  setCurrentPage(1);
+                }}
+                className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
+              >
+                <option value="Todas">Todas as Marcas</option>
+                {BRANDS.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+                <option value="__OUTRAS__">Outra (Personalizada)</option>
+              </select>
+
+              <select
+                aria-label="Ordenar ordens de trabalho"
+                value={sortMode}
+                onChange={(e) => {
+                  setSortMode(e.target.value as 'default' | 'location' | 'urgency');
+                  setCurrentPage(1);
+                }}
+                className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
+              >
+                <option value="default">Ordenar: Mais Recentes</option>
+                <option value="location">Agrupar por Distrito/Localidade</option>
+                <option value="urgency">Urgentes Primeiro</option>
+              </select>
             </div>
 
-            <select
-              aria-label="Filtrar por estado"
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(e.target.value as OrderStatus | 'PorAgendar' | 'Todos')
-              }
-              className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
-            >
-              <option value="Todos">Todos os Estados</option>
-              <option value="PorAgendar">Por Agendar ({unscheduledCount})</option>
-              {ORDER_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filtrar por técnico"
-              value={techFilter}
-              onChange={(e) => setTechFilter(e.target.value)}
-              className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
-            >
-              <option value="Todos">Todos os Técnicos</option>
-              <option value="SemTecnico">Por atribuir</option>
-              {technicians.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filtrar por marca"
-              value={brandFilter}
-              onChange={(e) => setBrandFilter(e.target.value as Brand | 'Todas')}
-              className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
-            >
-              <option value="Todas">Todas as Marcas</option>
-              {BRANDS.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-              <option value="__OUTRAS__">Outra (Personalizada)</option>
-            </select>
-
-            <select
-              aria-label="Ordenar ordens de trabalho"
-              value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as 'default' | 'location' | 'urgency')}
-              className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
-            >
-              <option value="default">Ordenar: Mais Recentes</option>
-              <option value="location">Agrupar por Localidade</option>
-              <option value="urgency">Urgentes Primeiro</option>
-            </select>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+              <span className="text-slate-600 tabular-nums">
+                A mostrar <strong>{paginatedOrders.length}</strong> de{' '}
+                <strong>{filteredOrders.length}</strong>{' '}
+                {filteredOrders.length === 1 ? 'ordem' : 'ordens'}
+                {filteredOrders.length !== orders.length ? ` (total: ${orders.length})` : ''}
+              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  aria-label="Registos por página"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="min-h-[34px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700"
+                >
+                  <option value={25}>25 / pág.</option>
+                  <option value={50}>50 / pág.</option>
+                  <option value={0}>Mostrar todas</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={filteredOrders.length === 0}
+                  onClick={() => {
+                    downloadWorkOrdersCsv(filteredOrders, technicians);
+                    onNotifyToast?.(`Exportadas ${filteredOrders.length} OTs para CSV.`);
+                  }}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Exportar CSV
+                </button>
+              </div>
+            </div>
           </div>
 
           {unscheduledCount > 0 && (
@@ -1134,8 +1232,10 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                   onClick={() => {
                     setSearchQuery('');
                     setStatusFilter('Todos');
+                    setDistrictFilter('Todos');
                     setTechFilter('Todos');
                     setBrandFilter('Todas');
+                    setCurrentPage(1);
                   }}
                   className="min-h-[40px] rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
@@ -1167,7 +1267,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 text-sm">
-                      {filteredOrders.map((order) => {
+                      {paginatedOrders.map((order) => {
                         const tech = getTechnician(order.technicianId);
                         const assignedTeam = getOrderTechnicians(order, technicians);
                         const extraTechs = assignedTeam.filter((t) => t.id !== order.technicianId);
@@ -1214,7 +1314,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                               </div>
                               <div className="text-xs text-slate-500 mt-0.5 truncate flex items-center gap-1.5">
                                 <span className="truncate">
-                                  {order.customer.city || order.customer.address}
+                                  {formatCustomerZoneAndCity(order.customer) || order.customer.address}
                                 </span>
                                 <span>·</span>
                                 <a
@@ -1509,6 +1609,17 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                                   <Edit3 className="h-3.5 w-3.5" />
                                   Editar
                                 </button>
+                                {onDuplicateOrder && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDuplicateOrder(order)}
+                                    title={`Duplicar ${order.orderNumber} para nova visita`}
+                                    className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    <Copy className="h-3.5 w-3.5" />
+                                    Duplicar
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => onViewPdf(order)}
@@ -1543,7 +1654,7 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
 
               {/* Cartões Mobile / Tablet */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:hidden">
-                {filteredOrders.map((order) => {
+                {paginatedOrders.map((order) => {
                   const assignedTeam = getOrderTechnicians(order, technicians);
                   const extraTechs = assignedTeam.filter((t) => t.id !== order.technicianId);
                   const availableExtraTechs = technicians.filter(
@@ -1600,7 +1711,11 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                           )
                         </p>
                         <p>
-                          {order.customer.address}, {order.customer.city} ·{' '}
+                          {order.customer.address}
+                          {formatCustomerZoneAndCity(order.customer)
+                            ? `, ${formatCustomerZoneAndCity(order.customer)}`
+                            : ''}{' '}
+                          ·{' '}
                           <a
                             href={cleanTelHref(order.customer.phone)}
                             className="inline-flex items-center gap-1 font-mono font-medium text-[#164E87] hover:underline"
@@ -1846,6 +1961,16 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                           <Edit3 className="h-3.5 w-3.5" />
                           Editar
                         </button>
+                        {onDuplicateOrder && (
+                          <button
+                            type="button"
+                            onClick={() => onDuplicateOrder(order)}
+                            className="min-h-[44px] inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            Duplicar
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onViewPdf(order)}
@@ -1867,6 +1992,31 @@ export const ManagerDashboard: React.FC<ManagerDashboardProps> = ({
                   );
                 })}
               </div>
+
+              {/* Controlo de Paginação */}
+              {totalPages > 1 && (
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs flex items-center justify-between gap-3 text-xs">
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
+                  >
+                    ← Anterior
+                  </button>
+                  <span className="text-slate-600 tabular-nums">
+                    Página <strong>{safeCurrentPage}</strong> de <strong>{totalPages}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeCurrentPage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-45 cursor-pointer"
+                  >
+                    Seguinte →
+                  </button>
+                </div>
+              )}
             </>
           )}
         </div>

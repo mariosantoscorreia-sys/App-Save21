@@ -57,6 +57,7 @@ import {
   isUnavailabilityNote,
   periodsOverlap,
 } from './utils/scheduleConflicts';
+import { formatCustomerZoneAndCity } from './utils/scheduling';
 import {
   getOrderTechnicianIds,
   getOrderTechnicians,
@@ -86,6 +87,7 @@ export default function App() {
 
   // Modais e sub-vistas
   const [editingOrder, setEditingOrder] = useState<WorkOrder | undefined>(undefined);
+  const [duplicateFromOrder, setDuplicateFromOrder] = useState<WorkOrder | undefined>(undefined);
   const [presetSlot, setPresetSlot] = useState<
     | {
         technicianId?: string;
@@ -554,12 +556,12 @@ export default function App() {
     const savedOrder = persistOrderUpdate(sanitizedOrder);
     setIsFormModalOpen(false);
     setEditingOrder(undefined);
+    setDuplicateFromOrder(undefined);
     setPresetSlot(undefined);
 
     if (!savedOrder.scheduledDate?.trim()) {
-      const locationSuffix = savedOrder.customer.city.trim()
-        ? ` (${savedOrder.customer.city.trim()})`
-        : '';
+      const zoneLabel = formatCustomerZoneAndCity(savedOrder.customer);
+      const locationSuffix = zoneLabel ? ` (${zoneLabel})` : '';
       showToast(`Ordem ${savedOrder.orderNumber} guardada em «Por Agendar»${locationSuffix}.`);
       return;
     }
@@ -1235,16 +1237,25 @@ export default function App() {
               onCopyAssignmentMessage={handleCopyAssignmentMessage}
               onCreateNew={() => {
                 setEditingOrder(undefined);
+                setDuplicateFromOrder(undefined);
                 setPresetSlot(undefined);
                 setIsFormModalOpen(true);
               }}
               onCreateForSlot={(technicianId, scheduledDate, scheduledPeriod) => {
                 setEditingOrder(undefined);
+                setDuplicateFromOrder(undefined);
                 setPresetSlot({ technicianId, scheduledDate, scheduledPeriod });
                 setIsFormModalOpen(true);
               }}
               onEditOrder={(order) => {
                 setEditingOrder(order);
+                setDuplicateFromOrder(undefined);
+                setPresetSlot(undefined);
+                setIsFormModalOpen(true);
+              }}
+              onDuplicateOrder={(order) => {
+                setEditingOrder(undefined);
+                setDuplicateFromOrder(order);
                 setPresetSlot(undefined);
                 setIsFormModalOpen(true);
               }}
@@ -1333,6 +1344,7 @@ export default function App() {
       {isFormModalOpen && (
         <WorkOrderFormModal
           initialOrder={editingOrder}
+          duplicateFrom={duplicateFromOrder}
           presetSlot={presetSlot}
           allOrders={orders}
           scheduleNotes={scheduleNotes}
@@ -1347,6 +1359,7 @@ export default function App() {
           onClose={() => {
             setIsFormModalOpen(false);
             setEditingOrder(undefined);
+            setDuplicateFromOrder(undefined);
             setPresetSlot(undefined);
           }}
         />

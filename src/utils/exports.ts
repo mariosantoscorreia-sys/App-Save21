@@ -1,10 +1,77 @@
 import { Technician, WorkOrder } from '../types';
 import { computeBillingTotals, formatDatePt } from './formatters';
 import { formatOrderTechniciansLabel } from './technicians';
+import { getOrderDistrict } from './scheduling';
 
 function csvCell(value: string | number | undefined | null): string {
   const str = String(value ?? '').replace(/"/g, '""');
   return `"${str}"`;
+}
+
+export function downloadWorkOrdersCsv(orders: WorkOrder[], technicians: Technician[]): void {
+  const headers = [
+    'Nº OT',
+    'Ref. Processo',
+    'Estado',
+    'Prioridade',
+    'Tipo de Serviço',
+    'Data Agendada',
+    'Período',
+    'Técnico(s)',
+    'Cliente',
+    'Telemóvel',
+    'Email',
+    'Morada',
+    'Código Postal',
+    'Localidade',
+    'Zona (Distrito)',
+    'Marca',
+    'Tipo Equipamento',
+    'Mod. Interior',
+    'Mod. Exterior',
+    'Nº Série',
+    'Avaria Reportada',
+  ];
+
+  const rows = orders.map((order) =>
+    [
+      order.orderNumber,
+      order.processRef,
+      order.status,
+      order.priority,
+      order.serviceType,
+      order.scheduledDate ? formatDatePt(order.scheduledDate) : 'Por agendar',
+      order.scheduledDate ? order.scheduledPeriod : '—',
+      order.scheduledDate ? formatOrderTechniciansLabel(order, technicians) : 'Por atribuir',
+      order.customer.name,
+      order.customer.phone,
+      order.customer.email,
+      order.customer.address,
+      order.customer.postalCode,
+      order.customer.city,
+      getOrderDistrict(order),
+      order.equipment.brand,
+      order.equipment.type,
+      order.equipment.indoorModel,
+      order.equipment.outdoorModel,
+      order.equipment.serialNumber,
+      order.reportedFault,
+    ]
+      .map(csvCell)
+      .join(';')
+  );
+
+  const csvContent = '\uFEFF' + [headers.map(csvCell).join(';'), ...rows].join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const today = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `save21-ordens-trabalho-${today}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 export function downloadBillingCsv(orders: WorkOrder[], technicians: Technician[]): void {

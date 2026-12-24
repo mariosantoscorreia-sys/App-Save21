@@ -19,6 +19,7 @@ import {
   WorkOrder,
   WorkOrderRequestedPart,
 } from '../types';
+import { PORTUGAL_DISTRICT_NAMES } from '../data/portugalLocations';
 import { getEquipmentHistory } from '../utils/equipmentHistory';
 import {
   CustomerScheduleEmailPayload,
@@ -29,10 +30,17 @@ import {
 } from '../utils/exports';
 import { formatDatePt } from '../utils/formatters';
 import { getTechnicianScheduleConflicts } from '../utils/scheduleConflicts';
+import {
+  formatLocationLabel,
+  getLocationSuggestions,
+  inferDistrictFromCity,
+  normalizeDistrictName,
+} from '../utils/scheduling';
 import { formatOrderTechniciansLabel } from '../utils/technicians';
 
 interface WorkOrderFormModalProps {
   initialOrder?: WorkOrder;
+  duplicateFrom?: WorkOrder;
   presetSlot?: {
     technicianId?: string;
     scheduledDate?: string;
@@ -53,6 +61,7 @@ interface WorkOrderFormModalProps {
 
 export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
   initialOrder,
+  duplicateFrom,
   presetSlot,
   allOrders = [],
   scheduleNotes = [],
@@ -67,6 +76,7 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
   onClose,
 }) => {
   const isEditing = Boolean(initialOrder);
+  const seedOrder = initialOrder ?? duplicateFrom;
   const today = new Date().toISOString().split('T')[0];
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -83,29 +93,35 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
     }
     return `PROC-${year}-${String(maxSeq + 1).padStart(4, '0')}`;
   });
-  const [priority, setPriority] = useState<OrderPriority>(initialOrder?.priority ?? 'Normal');
+  const [priority, setPriority] = useState<OrderPriority>(seedOrder?.priority ?? 'Normal');
   const [serviceType, setServiceType] = useState<ServiceType>(
-    initialOrder?.serviceType ?? 'Em Garantia'
+    seedOrder?.serviceType ?? 'Em Garantia'
   );
   const [status, setStatus] = useState<OrderStatus>(
     initialOrder?.status ?? (presetSlot?.technicianId ? 'Agendado' : 'Novo')
   );
 
-  const [customerName, setCustomerName] = useState(initialOrder?.customer.name ?? '');
-  const [address, setAddress] = useState(initialOrder?.customer.address ?? '');
-  const [postalCode, setPostalCode] = useState(initialOrder?.customer.postalCode ?? '');
-  const [city, setCity] = useState(initialOrder?.customer.city ?? '');
-  const [phone, setPhone] = useState(initialOrder?.customer.phone ?? '');
-  const [email, setEmail] = useState(initialOrder?.customer.email ?? '');
-  const [siteContact, setSiteContact] = useState(initialOrder?.customer.siteContact ?? '');
+  const [customerName, setCustomerName] = useState(seedOrder?.customer.name ?? '');
+  const [address, setAddress] = useState(seedOrder?.customer.address ?? '');
+  const [postalCode, setPostalCode] = useState(seedOrder?.customer.postalCode ?? '');
+  const [district, setDistrict] = useState(
+    seedOrder
+      ? normalizeDistrictName(seedOrder.customer.district) ||
+          inferDistrictFromCity(seedOrder.customer.city, seedOrder.customer.postalCode)
+      : ''
+  );
+  const [city, setCity] = useState(seedOrder?.customer.city ?? '');
+  const [phone, setPhone] = useState(seedOrder?.customer.phone ?? '');
+  const [email, setEmail] = useState(seedOrder?.customer.email ?? '');
+  const [siteContact, setSiteContact] = useState(seedOrder?.customer.siteContact ?? '');
 
-  const initialBrand = initialOrder?.equipment.brand ?? 'Haier';
+  const initialBrand = seedOrder?.equipment.brand ?? 'Haier';
   const isInitialKnownBrand = (BRANDS as readonly string[]).includes(initialBrand);
   const [brand, setBrand] = useState<string>(isInitialKnownBrand ? initialBrand : 'Outra');
   const [customBrand, setCustomBrand] = useState<string>(
     isInitialKnownBrand ? '' : initialBrand
   );
-  const initialEquipmentType = initialOrder?.equipment.type ?? 'Split/Multisplit';
+  const initialEquipmentType = seedOrder?.equipment.type ?? 'Split/Multisplit';
   const isInitialKnownEquipmentType = (EQUIPMENT_TYPES as readonly string[]).includes(
     initialEquipmentType
   );
@@ -115,14 +131,14 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
   const [customEquipmentType, setCustomEquipmentType] = useState<string>(
     isInitialKnownEquipmentType ? '' : initialEquipmentType
   );
-  const [indoorModel, setIndoorModel] = useState(initialOrder?.equipment.indoorModel ?? '');
-  const [outdoorModel, setOutdoorModel] = useState(initialOrder?.equipment.outdoorModel ?? '');
-  const [serialNumber, setSerialNumber] = useState(initialOrder?.equipment.serialNumber ?? '');
-  const [purchaseDate, setPurchaseDate] = useState(initialOrder?.equipment.purchaseDate ?? '');
+  const [indoorModel, setIndoorModel] = useState(seedOrder?.equipment.indoorModel ?? '');
+  const [outdoorModel, setOutdoorModel] = useState(seedOrder?.equipment.outdoorModel ?? '');
+  const [serialNumber, setSerialNumber] = useState(seedOrder?.equipment.serialNumber ?? '');
+  const [purchaseDate, setPurchaseDate] = useState(seedOrder?.equipment.purchaseDate ?? '');
 
-  const [reportedFault, setReportedFault] = useState(initialOrder?.reportedFault ?? '');
+  const [reportedFault, setReportedFault] = useState(seedOrder?.reportedFault ?? '');
   const [reportedErrorCode, setReportedErrorCode] = useState(
-    initialOrder?.reportedErrorCode ?? ''
+    seedOrder?.reportedErrorCode ?? ''
   );
 
   const [isUnscheduled, setIsUnscheduled] = useState<boolean>(() => {
@@ -153,6 +169,7 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
     useState<CustomerScheduleEmailPayload | null>(null);
   const [allowConflictOverride, setAllowConflictOverride] = useState(false);
   const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
+  const [showCitySuggestions, setShowCitySuggestions] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const assignedTechnicianIds = useMemo(() => {
@@ -217,6 +234,11 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
       .slice(0, 6);
   }, [existingCustomers, customerName]);
 
+  const citySuggestions = useMemo(
+    () => getLocationSuggestions(allOrders, city, district, 20),
+    [allOrders, city, district]
+  );
+
   const knownEquipmentsForCustomer = useMemo(() => {
     const targetCustomer = customerName.trim().toLowerCase();
     if (!targetCustomer) return [];
@@ -268,6 +290,10 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
     setCustomerName(match.name);
     setAddress(match.address);
     setPostalCode(match.postalCode);
+    setDistrict(
+      normalizeDistrictName(match.district) ||
+        inferDistrictFromCity(match.city, match.postalCode)
+    );
     setCity(match.city);
     setPhone(match.phone);
     setEmail(match.email);
@@ -454,6 +480,11 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
 
     const resolvedStatus: OrderStatus = isUnscheduled && status === 'Agendado' ? 'Novo' : status;
 
+    const cleanCity = formatLocationLabel(city);
+    const cleanPostalCode = postalCode.trim();
+    const resolvedDistrict =
+      normalizeDistrictName(district) || inferDistrictFromCity(cleanCity, cleanPostalCode);
+
     const order: WorkOrder = {
       id: initialOrder?.id ?? `ot-${Date.now()}`,
       orderNumber: initialOrder?.orderNumber ?? nextOrderNumber,
@@ -464,8 +495,9 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
       customer: {
         name: customerName.trim(),
         address: address.trim(),
-        postalCode: postalCode.trim(),
-        city: city.trim(),
+        postalCode: cleanPostalCode,
+        district: resolvedDistrict || undefined,
+        city: cleanCity,
         phone: phone.trim(),
         email: email.trim(),
         siteContact: siteContact.trim(),
@@ -658,7 +690,9 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
             <h2 id="ot-modal-title" className="text-lg font-bold text-slate-900">
               {isEditing
                 ? `Editar Ordem de Trabalho · ${initialOrder?.orderNumber}`
-                : `Novo Pedido de Assistência · ${nextOrderNumber}`}
+                : duplicateFrom
+                  ? `Nova OT (Duplicada de ${duplicateFrom.orderNumber}) · ${nextOrderNumber}`
+                  : `Novo Pedido de Assistência · ${nextOrderNumber}`}
             </h2>
             <p className="text-xs text-slate-500">
               Registo de receção e agendamento Save21
@@ -929,31 +963,123 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Código Postal
-                  </label>
-                  <input
-                    type="text"
-                    value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value)}
-                    placeholder="0000-000"
-                    className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Localidade / Zona
-                  </label>
-                  <input
-                    type="text"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="Ex: Lisboa (agrupa na agenda)"
-                    className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Código Postal
+                </label>
+                <input
+                  type="text"
+                  value={postalCode}
+                  onChange={(e) => {
+                    const nextCp = e.target.value;
+                    setPostalCode(nextCp);
+                    if (!district) {
+                      const inferred = inferDistrictFromCity(city, nextCp);
+                      if (inferred) setDistrict(inferred);
+                    }
+                  }}
+                  placeholder="0000-000"
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Zona (Distrito)
+                </label>
+                <select
+                  value={district}
+                  onChange={(e) => {
+                    setDistrict(e.target.value);
+                    setShowCitySuggestions(true);
+                  }}
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
+                >
+                  <option value="">Selecionar distrito / zona...</option>
+                  {PORTUGAL_DISTRICT_NAMES.map((dName) => (
+                    <option key={dName} value={dName}>
+                      {dName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="relative">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Localidade (Terra)
+                </label>
+                <input
+                  type="text"
+                  value={city}
+                  autoComplete="off"
+                  onFocus={() => setShowCitySuggestions(true)}
+                  onBlur={() => {
+                    window.setTimeout(() => setShowCitySuggestions(false), 160);
+                  }}
+                  onChange={(e) => {
+                    const nextCity = e.target.value;
+                    setCity(nextCity);
+                    setShowCitySuggestions(true);
+                    if (!district) {
+                      const inferred = inferDistrictFromCity(nextCity, postalCode);
+                      if (inferred) setDistrict(inferred);
+                    }
+                  }}
+                  placeholder={
+                    district
+                      ? `Terras de ${district}...`
+                      : 'Ex: Almada, Sintra, Braga...'
+                  }
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#164E87] focus:outline-none focus:ring-2 focus:ring-[#164E87]/20"
+                />
+                {showCitySuggestions && citySuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full z-20 mt-1 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
+                    <div className="bg-slate-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                      {district
+                        ? `Terras do distrito de ${district}`
+                        : 'Localidades por distrito'}
+                    </div>
+                    <div className="max-h-60 overflow-y-auto">
+                      {citySuggestions.map((item) => (
+                        <button
+                          key={`${item.district}-${item.normalizedKey}`}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setCity(item.label);
+                            if (item.district) {
+                              setDistrict(item.district);
+                            }
+                            setShowCitySuggestions(false);
+                          }}
+                          className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 flex items-center justify-between gap-2 border-b border-slate-100 last:border-b-0 cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 min-w-0">
+                            <MapPin className="h-3.5 w-3.5 text-[#164E87] shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                            {!district && item.district && (
+                              <span className="text-[10px] font-normal text-slate-500 truncate">
+                                ({item.district})
+                              </span>
+                            )}
+                          </span>
+                          {item.isUsedInOrders ? (
+                            <span className="text-[11px] font-medium text-[#164E87] shrink-0 tabular-nums">
+                              {item.totalOrders} {item.totalOrders === 1 ? 'OT' : 'OTs'}
+                              {item.unscheduledOrders > 0
+                                ? ` · ${item.unscheduledOrders} p/ agendar`
+                                : ''}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              {district ? district : item.district}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -970,7 +1096,7 @@ export const WorkOrderFormModal: React.FC<WorkOrderFormModalProps> = ({
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-2 lg:col-span-3">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Email
                 </label>

@@ -3,11 +3,13 @@ import {
   AlertTriangle,
   CalendarClock,
   CalendarOff,
+  CalendarX2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Edit3,
+  GripVertical,
   MapPin,
   Package,
   Phone,
@@ -177,6 +179,8 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
     Record<string, { technicianId: string; scheduledDate: string; scheduledPeriod: SchedulePeriod }>
   >({});
   const [backlogError, setBacklogError] = useState<string>('');
+  const [draggedOrderId, setDraggedOrderId] = useState<string | null>(null);
+  const [dragOverSlotKey, setDragOverSlotKey] = useState<string | null>(null);
 
   // Modal de Gestão de Férias / Faltas / Ausências
   const [isAbsenceModalOpen, setIsAbsenceModalOpen] = useState(false);
@@ -214,6 +218,68 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
     const filtered = locationGroups.filter((g) => g.key === selectedLocationKey);
     return filtered.length > 0 ? filtered : locationGroups;
   }, [locationGroups, selectedLocationKey]);
+
+  const handleDropOrderOnSlot = (
+    targetTech: Technician,
+    targetDateIso: string,
+    targetPeriod: SchedulePeriod,
+    orderId: string
+  ) => {
+    setDraggedOrderId(null);
+    setDragOverSlotKey(null);
+    if (!onScheduleOrder) return;
+    const order = orders.find((o) => o.id === orderId);
+    if (!order || order.status === 'Concluído') return;
+    if (
+      order.technicianId === targetTech.id &&
+      order.scheduledDate === targetDateIso &&
+      order.scheduledPeriod === targetPeriod
+    ) {
+      return;
+    }
+
+    const updatedOrder: WorkOrder = {
+      ...order,
+      technicianId: targetTech.id,
+      additionalTechnicianIds: (order.additionalTechnicianIds ?? []).filter(
+        (id) => id !== targetTech.id
+      ),
+      scheduledDate: targetDateIso,
+      scheduledPeriod: targetPeriod,
+      status: order.status === 'Novo' ? 'Agendado' : order.status,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const conflicts = getTechnicianScheduleConflicts(
+      scheduleNotes,
+      targetTech.id,
+      targetDateIso,
+      targetPeriod
+    );
+    if (conflicts.length > 0) {
+      setPendingUnscheduledConflict({
+        orders: [updatedOrder],
+        tech: targetTech,
+        dateIso: targetDateIso,
+        period: targetPeriod,
+        conflicts,
+      });
+      return;
+    }
+    onScheduleOrder(updatedOrder);
+  };
+
+  const handleReturnOrderToUnscheduled = (order: WorkOrder) => {
+    if (!onScheduleOrder || order.status === 'Concluído') return;
+    onScheduleOrder({
+      ...order,
+      technicianId: '',
+      additionalTechnicianIds: undefined,
+      scheduledDate: '',
+      status: order.status === 'Agendado' ? 'Novo' : order.status,
+      updatedAt: new Date().toISOString(),
+    });
+  };
 
   const getRowDraft = (orderId: string) =>
     rowDrafts[orderId] ?? {
@@ -647,7 +713,7 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm font-bold text-slate-900">
-                  OTs Por Agendar por Localidade ({unscheduledOrders.length})
+                  OTs Por Agendar por Zona / Distrito ({unscheduledOrders.length})
                 </h3>
                 {locationGroups.length > 0 && (
                   <span className="text-[11px] font-medium text-sky-900 bg-sky-100 px-2 py-0.5 rounded-md">
@@ -659,7 +725,7 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
               <p className="text-xs text-slate-600">
                 {unscheduledOrders.length === 0
                   ? 'Não existem ordens pendentes sem data — todas as OTs ativas já estão agendadas.'
-                  : 'Agrupe deslocações pela localidade da obra e atribua técnico, dia e período numa só operação.'}
+                  : 'Agrupe deslocações por distrito (zona) e localidade e atribua técnico, dia e período numa só operação.'}
               </p>
             </div>
           </div>
@@ -667,12 +733,12 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             {locationGroups.length > 1 && !isBacklogCollapsed && (
               <select
-                aria-label="Filtrar carteira por localidade"
+                aria-label="Filtrar carteira por zona ou distrito"
                 value={selectedLocationKey}
                 onChange={(e) => setSelectedLocationKey(e.target.value)}
                 className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#164E87] focus:outline-none"
               >
-                <option value="ALL">Todas as localidades ({unscheduledOrders.length})</option>
+                <option value="ALL">Todas as zonas ({unscheduledOrders.length})</option>
                 {locationGroups.map((g) => (
                   <option key={g.key} value={g.key}>
                     {g.label} ({g.orders.length})
@@ -746,11 +812,16 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
                   key={group.key}
                   className="rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden"
                 >
-                  {/* Cabeçalho da Localidade */}
+                  {/* Cabeçalho da Zona / Distrito */}
                   <div className="bg-slate-100/80 border-b border-slate-200 px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <MapPin className="h-4 w-4 text-[#164E87] shrink-0" />
                       <span className="text-sm font-bold text-slate-900">{group.label}</span>
+                      {group.localities.length > 0 && (
+                        <span className="text-xs text-slate-600">
+                          · {group.localities.join(', ')}
+                        </span>
+                      )}
                       <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700 tabular-nums">
                         {group.orders.length}{' '}
                         {group.orders.length === 1 ? 'OT por agendar' : 'OTs por agendar'}
@@ -867,6 +938,11 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
                               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
                                 {order.serviceType}
                               </span>
+                              {order.customer.city.trim() && (
+                                <span className="rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
+                                  {order.customer.city.trim()}
+                                </span>
+                              )}
                               {order.requestedParts && order.requestedParts.length > 0 && (
                                 <span className="inline-flex items-center gap-1 rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-900">
                                   <Package className="h-3 w-3" />
@@ -1096,11 +1172,34 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
                           day.iso,
                           period
                         );
+                        const slotKey = `${tech.id}|${day.iso}|${period}`;
+                        const isDragTarget = dragOverSlotKey === slotKey;
                         const shortBadge =
                           period === 'Manhã' ? 'M' : period === 'Manhã/Tarde' ? 'M/T' : 'T';
                         if (slotOrders.length === 0) {
                           return (
-                            <div key={period} className="space-y-1">
+                            <div
+                              key={period}
+                              className={`space-y-1 rounded transition-colors ${
+                                isDragTarget ? 'ring-2 ring-[#164E87] bg-blue-50/70' : ''
+                              }`}
+                              onDragOver={(e) => {
+                                if (!draggedOrderId || !onScheduleOrder) return;
+                                e.preventDefault();
+                                if (dragOverSlotKey !== slotKey) setDragOverSlotKey(slotKey);
+                              }}
+                              onDragLeave={() => {
+                                if (dragOverSlotKey === slotKey) setDragOverSlotKey(null);
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const droppedId =
+                                  e.dataTransfer.getData('text/plain') || draggedOrderId;
+                                if (droppedId) {
+                                  handleDropOrderOnSlot(tech, day.iso, period, droppedId);
+                                }
+                              }}
+                            >
                               {periodNotes.map((note) => (
                                 <button
                                   key={note.id}
@@ -1160,7 +1259,28 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
                         }
 
                         return (
-                          <div key={period} className="space-y-1">
+                          <div
+                            key={period}
+                            className={`space-y-1 rounded transition-colors ${
+                              isDragTarget ? 'ring-2 ring-[#164E87] bg-blue-50/70' : ''
+                            }`}
+                            onDragOver={(e) => {
+                              if (!draggedOrderId || !onScheduleOrder) return;
+                              e.preventDefault();
+                              if (dragOverSlotKey !== slotKey) setDragOverSlotKey(slotKey);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverSlotKey === slotKey) setDragOverSlotKey(null);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const droppedId =
+                                e.dataTransfer.getData('text/plain') || draggedOrderId;
+                              if (droppedId) {
+                                handleDropOrderOnSlot(tech, day.iso, period, droppedId);
+                              }
+                            }}
+                          >
                             {periodNotes.map((note) => (
                               <button
                                 key={note.id}
@@ -1184,6 +1304,9 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
                             {slotOrders.map((order) => {
                               const assignedTeam = getOrderTechnicians(order, technicians);
                               const companions = assignedTeam.filter((t) => t.id !== tech.id);
+                              const canDrag = Boolean(
+                                onScheduleOrder && order.status !== 'Concluído'
+                              );
                               const hasConflict =
                                 order.status !== 'Concluído' && slotConflicts.length > 0;
                               const statusTone = hasConflict
@@ -1196,38 +1319,78 @@ export const TeamScheduleBoard: React.FC<TeamScheduleBoardProps> = ({
                                       ? 'border-orange-200 bg-orange-50 text-orange-900'
                                       : 'border-blue-200 bg-blue-50 text-blue-900';
                               return (
-                                <button
+                                <div
                                   key={order.id}
-                                  type="button"
-                                  onClick={() => onSelectOrder(order)}
-                                  className={`w-full rounded border px-1.5 py-1 text-left cursor-pointer hover:opacity-90 ${statusTone}`}
+                                  draggable={canDrag}
+                                  onDragStart={(e) => {
+                                    if (!canDrag) return;
+                                    setDraggedOrderId(order.id);
+                                    e.dataTransfer.setData('text/plain', order.id);
+                                    e.dataTransfer.effectAllowed = 'move';
+                                  }}
+                                  onDragEnd={() => {
+                                    setDraggedOrderId(null);
+                                    setDragOverSlotKey(null);
+                                  }}
+                                  className={`group rounded border px-1.5 py-1 text-left transition-opacity ${statusTone} ${
+                                    draggedOrderId === order.id ? 'opacity-40' : 'hover:opacity-95'
+                                  }`}
                                 >
                                   <div className="flex items-center justify-between gap-1">
-                                    <span className="font-mono font-bold text-[10px]">
-                                      {order.orderNumber}
-                                    </span>
-                                    <span className="text-[10px] font-medium opacity-80">
-                                      {shortBadge}
-                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectOrder(order)}
+                                      className="inline-flex items-center gap-0.5 font-mono font-bold text-[10px] cursor-pointer hover:underline min-w-0"
+                                    >
+                                      {canDrag && (
+                                        <GripVertical className="h-2.5 w-2.5 opacity-40 shrink-0 cursor-grab" />
+                                      )}
+                                      <span className="truncate">{order.orderNumber}</span>
+                                    </button>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <span className="text-[10px] font-medium opacity-80">
+                                        {shortBadge}
+                                      </span>
+                                      {canDrag && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleReturnOrderToUnscheduled(order);
+                                          }}
+                                          title="Devolver OT a «Por Agendar»"
+                                          aria-label={`Devolver ${order.orderNumber} a Por Agendar`}
+                                          className="opacity-60 group-hover:opacity-100 rounded p-0.5 hover:bg-black/10 cursor-pointer"
+                                        >
+                                          <CalendarX2 className="h-2.5 w-2.5" />
+                                        </button>
+                                      )}
+                                    </div>
                                   </div>
-                                  <p className="text-[11px] font-medium truncate">
-                                    {order.customer.name}
-                                  </p>
-                                  <p className="text-[10px] opacity-75 truncate">
-                                    {order.equipment.brand} · {order.status}
-                                  </p>
-                                  {companions.length > 0 && (
-                                    <p className="mt-0.5 text-[9px] font-semibold text-[#164E87] truncate">
-                                      c/ {companions.map((c) => c.name).join(', ')}
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectOrder(order)}
+                                    className="w-full text-left cursor-pointer"
+                                  >
+                                    <p className="text-[11px] font-medium truncate">
+                                      {order.customer.name}
                                     </p>
-                                  )}
-                                  {hasConflict && (
-                                    <p className="mt-0.5 inline-flex items-center gap-1 rounded bg-red-100 px-1 py-0.5 text-[9px] font-bold text-red-800">
-                                      <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
-                                      Conflito: {slotConflicts[0].type}
+                                    <p className="text-[10px] opacity-75 truncate">
+                                      {order.equipment.brand} · {order.status}
                                     </p>
-                                  )}
-                                </button>
+                                    {companions.length > 0 && (
+                                      <p className="mt-0.5 text-[9px] font-semibold text-[#164E87] truncate">
+                                        c/ {companions.map((c) => c.name).join(', ')}
+                                      </p>
+                                    )}
+                                    {hasConflict && (
+                                      <p className="mt-0.5 inline-flex items-center gap-1 rounded bg-red-100 px-1 py-0.5 text-[9px] font-bold text-red-800">
+                                        <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                                        Conflito: {slotConflicts[0].type}
+                                      </p>
+                                    )}
+                                  </button>
+                                </div>
                               );
                             })}
                           </div>
