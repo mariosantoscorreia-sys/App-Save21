@@ -30,11 +30,99 @@ import {
   inferBillingCategory,
 } from '../utils/billingDefaults';
 import {
+  computeBillingLineAmounts,
   computeBillingTotals,
   formatCurrencyEur,
   formatDatePt,
 } from '../utils/formatters';
 import { BillingStatusLabel, ServiceTypeLabel, StatusLabel } from './StatusBadge';
+
+interface DecimalInputProps {
+  id?: string;
+  value: number;
+  min?: number;
+  max?: number;
+  onValueChange: (next: number) => void;
+  className?: string;
+  placeholder?: string;
+}
+
+const formatDecimalForInput = (value: number): string => {
+  if (!Number.isFinite(value)) return '0';
+  return String(value).replace('.', ',');
+};
+
+const DecimalInput: React.FC<DecimalInputProps> = ({
+  id,
+  value,
+  min = 0,
+  max,
+  onValueChange,
+  className,
+  placeholder,
+}) => {
+  const [isFocused, setIsFocused] = useState(false);
+  const [draft, setDraft] = useState<string>(() => formatDecimalForInput(value));
+
+  const displayValue = isFocused ? draft : formatDecimalForInput(value);
+
+  const clampValue = (num: number): number => {
+    let clamped = Math.max(min, num);
+    if (typeof max === 'number') {
+      clamped = Math.min(max, clamped);
+    }
+    return clamped;
+  };
+
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      value={displayValue}
+      placeholder={placeholder}
+      onFocus={(e) => {
+        setIsFocused(true);
+        setDraft(formatDecimalForInput(value));
+        e.currentTarget.select();
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        if (raw === '') {
+          setDraft('');
+          onValueChange(clampValue(0));
+          return;
+        }
+        // Aceita dígitos com uma única vírgula ou ponto decimal
+        if (!/^\d*([.,]\d*)?$/.test(raw)) {
+          return;
+        }
+        setDraft(raw);
+        const normalized = raw.replace(',', '.');
+        if (normalized === '.' || normalized.endsWith('.')) {
+          const partial = parseFloat(normalized.slice(0, -1));
+          if (Number.isFinite(partial)) {
+            onValueChange(clampValue(partial));
+          }
+          return;
+        }
+        const parsed = parseFloat(normalized);
+        if (Number.isFinite(parsed)) {
+          onValueChange(clampValue(parsed));
+        }
+      }}
+      onBlur={() => {
+        setIsFocused(false);
+        const parsed = parseFloat(draft.replace(',', '.'));
+        const finalValue = Number.isFinite(parsed) ? clampValue(parsed) : clampValue(0);
+        onValueChange(finalValue);
+        setDraft(formatDecimalForInput(finalValue));
+      }}
+      className={className}
+    />
+  );
+};
 
 interface BillingSheetEditorProps {
   order: WorkOrder;
@@ -573,10 +661,7 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
             <div className="space-y-3">
               {lines.map((line, idx) => {
                 const lineCategory = inferBillingCategory(line);
-                const lineNet =
-                  Math.max(0, line.quantity) *
-                  Math.max(0, line.unitPrice) *
-                  (1 - Math.min(100, Math.max(0, line.discountPct)) / 100);
+                const lineNet = computeBillingLineAmounts(line).net;
 
                 return (
                   <div
@@ -665,18 +750,13 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                           <label className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap">
                             Qtd.
                           </label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                          <DecimalInput
                             value={line.quantity}
-                            onChange={(e) =>
-                              handleUpdateLine(
-                                line.id,
-                                'quantity',
-                                Math.max(0, parseFloat(e.target.value) || 0)
-                              )
+                            min={0}
+                            onValueChange={(next) =>
+                              handleUpdateLine(line.id, 'quantity', next)
                             }
+                            placeholder="0"
                             className="w-full min-w-[92px] min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
                           />
                         </div>
@@ -685,18 +765,13 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                           <label className="block text-[11px] font-medium text-slate-600 mb-1 whitespace-nowrap">
                             Preço (€)
                           </label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
+                          <DecimalInput
                             value={line.unitPrice}
-                            onChange={(e) =>
-                              handleUpdateLine(
-                                line.id,
-                                'unitPrice',
-                                Math.max(0, parseFloat(e.target.value) || 0)
-                              )
+                            min={0}
+                            onValueChange={(next) =>
+                              handleUpdateLine(line.id, 'unitPrice', next)
                             }
+                            placeholder="0,00"
                             className="w-full min-w-[108px] min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
                           />
                         </div>
@@ -708,20 +783,15 @@ export const BillingSheetEditor: React.FC<BillingSheetEditorProps> = ({
                           >
                             Desconto (%)
                           </label>
-                          <input
+                          <DecimalInput
                             id={`disc-${line.id}`}
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="0.5"
                             value={line.discountPct}
-                            onChange={(e) =>
-                              handleUpdateLine(
-                                line.id,
-                                'discountPct',
-                                Math.min(100, Math.max(0, parseFloat(e.target.value) || 0))
-                              )
+                            min={0}
+                            max={100}
+                            onValueChange={(next) =>
+                              handleUpdateLine(line.id, 'discountPct', next)
                             }
+                            placeholder="0"
                             className="w-full min-w-[88px] min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono tabular-nums"
                           />
                         </div>

@@ -363,30 +363,55 @@ export const serverApi = {
   ): () => void {
     let disposed = false;
     let source: EventSource | null = null;
+    let reconnectTimer: number | null = null;
+    let reconnectAttempt = 0;
     let hasConnectedOnce = false;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (disposed || !inMemoryAuthToken || reconnectTimer !== null) return;
+      const delayMs = Math.min(20_000, 1_500 * Math.pow(2, reconnectAttempt));
+      reconnectAttempt = Math.min(reconnectAttempt + 1, 4);
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        void connect();
+      }, delayMs);
+    };
 
     const connect = async () => {
       if (disposed || !inMemoryAuthToken) return;
+      clearReconnectTimer();
+      source?.close();
+      source = null;
+
       try {
         const { ticket } = await requestJson<{ ticket: string }>('/api/auth/sse-ticket', {
           method: 'POST',
         });
-        if (disposed) return;
+        if (disposed || !inMemoryAuthToken) return;
 
-        source = new EventSource(
+        const nextSource = new EventSource(
           `/api/events?clientId=${encodeURIComponent(CLIENT_ID)}&ticket=${encodeURIComponent(
             ticket
           )}`
         );
+        source = nextSource;
 
-        source.onopen = () => {
+        nextSource.onopen = () => {
+          reconnectAttempt = 0;
           if (hasConnectedOnce && onReconnect) {
             onReconnect();
           }
           hasConnectedOnce = true;
         };
 
-        source.onmessage = (msg) => {
+        nextSource.onmessage = (msg) => {
           try {
             const parsed = JSON.parse(msg.data) as ServerEvent;
             onEvent(parsed);
@@ -394,8 +419,17 @@ export const serverApi = {
             // ignore malformed heartbeat/message
           }
         };
+
+        nextSource.onerror = () => {
+          if (source !== nextSource) return;
+          // Fecha a ligação para não reutilizar o ticket de utilização única já consumido
+          nextSource.close();
+          source = null;
+          scheduleReconnect();
+        };
       } catch {
-        // SSE ticket failed (offline or expired); reconnect handled when session/online updates
+        // Sem rede ou erro temporário; tenta obter novo ticket automaticamente
+        scheduleReconnect();
       }
     };
 
@@ -403,7 +437,9 @@ export const serverApi = {
 
     return () => {
       disposed = true;
+      clearReconnectTimer();
       source?.close();
+      source = null;
     };
   },
 };

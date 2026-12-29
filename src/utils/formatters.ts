@@ -166,52 +166,79 @@ export interface BillingTotals {
   vatBreakdown: VatBreakdownRow[];
 }
 
+export interface BillingLineAmounts {
+  gross: number;
+  discount: number;
+  net: number;
+  vat: number;
+  total: number;
+}
+
+export function roundCurrency(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const sign = value < 0 ? -1 : 1;
+  return (sign * Math.round((Math.abs(value) + 1e-9) * 100)) / 100;
+}
+
+export function computeBillingLineAmounts(line: BillingLineItem): BillingLineAmounts {
+  const qty = Number.isFinite(line.quantity) ? Math.max(0, line.quantity) : 0;
+  const price = Number.isFinite(line.unitPrice) ? Math.max(0, line.unitPrice) : 0;
+  const discPct = Number.isFinite(line.discountPct)
+    ? Math.min(100, Math.max(0, line.discountPct))
+    : 0;
+  const vatRate = Number.isFinite(line.vatRate) ? Math.max(0, line.vatRate) : 0;
+
+  const gross = roundCurrency(qty * price);
+  const discount = roundCurrency(gross * (discPct / 100));
+  const net = roundCurrency(gross - discount);
+  const vat = roundCurrency(net * (vatRate / 100));
+
+  return {
+    gross,
+    discount,
+    net,
+    vat,
+    total: roundCurrency(net + vat),
+  };
+}
+
 export function computeBillingTotals(lines: BillingLineItem[]): BillingTotals {
   let grossSubtotal = 0;
   let totalDiscount = 0;
   let netSubtotal = 0;
-  let totalVat = 0;
-  const vatMap = new Map<number, { base: number; vat: number }>();
+  const vatBaseMap = new Map<number, number>();
 
   for (const line of lines) {
-    const qty = Number.isFinite(line.quantity) ? Math.max(0, line.quantity) : 0;
-    const price = Number.isFinite(line.unitPrice) ? Math.max(0, line.unitPrice) : 0;
-    const discPct = Number.isFinite(line.discountPct)
-      ? Math.min(100, Math.max(0, line.discountPct))
-      : 0;
     const vatRate = Number.isFinite(line.vatRate) ? Math.max(0, line.vatRate) : 0;
+    const amounts = computeBillingLineAmounts(line);
 
-    const lineGross = qty * price;
-    const lineDisc = lineGross * (discPct / 100);
-    const lineNet = lineGross - lineDisc;
-    const lineVat = lineNet * (vatRate / 100);
+    grossSubtotal = roundCurrency(grossSubtotal + amounts.gross);
+    totalDiscount = roundCurrency(totalDiscount + amounts.discount);
+    netSubtotal = roundCurrency(netSubtotal + amounts.net);
 
-    grossSubtotal += lineGross;
-    totalDiscount += lineDisc;
-    netSubtotal += lineNet;
-    totalVat += lineVat;
-
-    const current = vatMap.get(vatRate) ?? { base: 0, vat: 0 };
-    vatMap.set(vatRate, {
-      base: current.base + lineNet,
-      vat: current.vat + lineVat,
-    });
+    const currentBase = vatBaseMap.get(vatRate) ?? 0;
+    vatBaseMap.set(vatRate, roundCurrency(currentBase + amounts.net));
   }
 
-  const vatBreakdown: VatBreakdownRow[] = Array.from(vatMap.entries())
+  const vatBreakdown: VatBreakdownRow[] = Array.from(vatBaseMap.entries())
     .sort((a, b) => b[0] - a[0])
-    .map(([rate, vals]) => ({
-      rate,
-      base: vals.base,
-      vat: vals.vat,
-    }));
+    .map(([rate, base]) => {
+      const roundedBase = roundCurrency(base);
+      return {
+        rate,
+        base: roundedBase,
+        vat: roundCurrency(roundedBase * (rate / 100)),
+      };
+    });
+
+  const totalVat = vatBreakdown.reduce((sum, row) => roundCurrency(sum + row.vat), 0);
 
   return {
     grossSubtotal,
     totalDiscount,
     netSubtotal,
     totalVat,
-    grandTotal: netSubtotal + totalVat,
+    grandTotal: roundCurrency(netSubtotal + totalVat),
     vatBreakdown,
   };
 }

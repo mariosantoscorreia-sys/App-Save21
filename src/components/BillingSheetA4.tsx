@@ -8,9 +8,11 @@ import {
   triggerMailto,
 } from '../utils/exports';
 import {
+  computeBillingLineAmounts,
   computeBillingTotals,
   formatCurrencyEur,
   formatDatePt,
+  roundCurrency,
 } from '../utils/formatters';
 import { exportElementToPdf } from '../utils/pdfExport';
 import { Save21Logo } from './Save21Logo';
@@ -399,13 +401,10 @@ export const BillingSheetA4: React.FC<BillingSheetA4Props> = ({
                 const catLines = billing.lines.filter(
                   (line) => inferBillingCategory(line) === category
                 );
-                const catSubtotal = catLines.reduce((sum, line) => {
-                  const net =
-                    Math.max(0, line.quantity) *
-                    Math.max(0, line.unitPrice) *
-                    (1 - Math.min(100, Math.max(0, line.discountPct)) / 100);
-                  return sum + net;
-                }, 0);
+                const catSubtotal = catLines.reduce(
+                  (sum, line) => roundCurrency(sum + computeBillingLineAmounts(line).net),
+                  0
+                );
 
                 return (
                   <React.Fragment key={category}>
@@ -431,10 +430,7 @@ export const BillingSheetA4: React.FC<BillingSheetA4Props> = ({
                       </tr>
                     ) : (
                       catLines.map((line, lineIdx) => {
-                        const lineNet =
-                          Math.max(0, line.quantity) *
-                          Math.max(0, line.unitPrice) *
-                          (1 - Math.min(100, Math.max(0, line.discountPct)) / 100);
+                        const lineNet = computeBillingLineAmounts(line).net;
                         return (
                           <tr key={line.id}>
                             <td className="border border-slate-300 px-2 py-1.5 text-center font-mono text-slate-500">
