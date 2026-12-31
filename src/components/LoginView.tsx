@@ -138,49 +138,54 @@ export const LoginView: React.FC<LoginViewProps> = ({ technicians, managers, onL
   return (
     <div className="min-h-screen bg-[#EEF2F7] flex flex-col lg:grid lg:grid-cols-12">
       {/* Painel Institucional Esquerdo */}
-      <div className="bg-gradient-to-br from-[#164E87] via-[#1B5C9B] to-[#1E6BB8] text-white px-6 py-8 lg:col-span-5 lg:px-12 lg:py-14 flex flex-col justify-between shadow-sm">
+      <div className="bg-gradient-to-br from-[#164E87] via-[#1B5C9B] to-[#1E6BB8] text-white px-5 py-6 sm:px-8 sm:py-8 lg:col-span-5 lg:px-12 lg:py-12 flex flex-col justify-between shadow-sm">
         <div>
           <Save21Logo variant="light" size="lg" />
 
-          <div className="mt-10 lg:mt-14 max-w-md">
+          <div className="mt-6 lg:mt-12 max-w-md">
             <p className="text-xs font-semibold uppercase tracking-wider text-sky-200">
-              Assistência Técnica &amp; Pós-Venda AVAC
+              Portal Interno · Grupo EFCIS
             </p>
             <h1 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
-              Save21 - Assistência Técnica AVAC
+              Gestão de Assistência Técnica AVAC
             </h1>
-            <p className="mt-4 text-sm sm:text-base text-blue-100 leading-relaxed">
-              Gestão integrada de ordens de trabalho, agendamentos, validação de garantias em obra,
-              registo de gases fluorados e emissão imediata de folhas de serviço em A4.
+            <p className="mt-3 text-sm sm:text-base text-blue-100 leading-relaxed">
+              Assistência técnica em garantia às empresas do Grupo EFCIS — ordens de trabalho,
+              agendamentos, gases fluorados, folhas de serviço A4 e faturação num só lugar.
             </p>
           </div>
 
-          <div className="mt-8 lg:mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4 max-w-md">
-            <div className="rounded-xl border border-white/20 bg-white/12 p-4 backdrop-blur-xs">
-              <div className="flex items-center gap-2.5 text-sm font-semibold text-white">
+          <div className="mt-6 lg:mt-9 hidden sm:block max-w-md">
+            <div className="rounded-xl border border-white/20 bg-white/10 p-4 backdrop-blur-xs">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-100">
                 <ShieldCheck className="h-4 w-4 text-sky-200 shrink-0" />
                 Marcas Assistidas
               </div>
-              <p className="mt-1.5 text-xs text-blue-100 leading-relaxed">
-                {BRANDS.join(' · ')}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-white/20 bg-white/12 p-4 backdrop-blur-xs">
-              <div className="flex items-center gap-2.5 text-sm font-semibold text-white">
-                <Wrench className="h-4 w-4 text-sky-200 shrink-0" />
-                Equipa Técnica Nacional
-              </div>
-              <p className="mt-1.5 text-xs text-blue-100 leading-relaxed tabular-nums">
-                {availableTechnicians.length} técnicos certificados em gases fluorados com operação móvel em tempo real.
-              </p>
+              <ul className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-white/95">
+                {[...BRANDS]
+                  .sort((a, b) => a.localeCompare(b, 'pt'))
+                  .map((brand) => (
+                    <li key={brand} className="whitespace-nowrap">
+                      {brand}
+                    </li>
+                  ))}
+              </ul>
             </div>
           </div>
         </div>
 
-        <p className="mt-8 hidden lg:block text-xs text-blue-100/80">
-          Save21 Climatização e Assistência Técnica · Portugal
-        </p>
+        <div className="mt-6 lg:mt-10 pt-4 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 max-w-md">
+          <div className="inline-flex items-center rounded-lg bg-white px-3 py-1.5 shadow-2xs shrink-0">
+            <img
+              src="/assets/aistudio/image_f591a373.png"
+              alt="Grupo EFCIS"
+              className="h-5 sm:h-5.5 w-auto object-contain select-none"
+            />
+          </div>
+          <p className="hidden lg:block text-[11px] text-blue-100/80 whitespace-nowrap">
+            © {new Date().getFullYear()} Save21 · Portugal
+          </p>
+        </div>
       </div>
 
       {/* Painel de Autenticação Direito */}
